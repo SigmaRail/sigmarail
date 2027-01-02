@@ -27,10 +27,10 @@ nested node needs no check of its own: the node around it needs its sessions too
 
 That holds only while every node between two history nodes is unknown when an input is. One
 that isn't, such as ``coalesce``, can make the per-date value known in fewer sessions than
-``rows(node)``, where the range statement still says unknown. And equal rows give an equal value
-to the last digit only where nothing accumulates floats: for a ``mean``, ``sum`` or ``std`` window
-the result depends on the order and the blocks ClickHouse reads the rows in.
-:func:`why_range_can_differ` finds both, for a reader that needs the per-date values exactly.
+``rows(node)``, where the range statement still says unknown. :func:`why_range_can_differ` finds
+it, for a reader that needs the per-date values exactly. Equal rows give an equal value to the last
+digit: a ``mean``, ``sum`` or ``std`` window adds its values one at a time, oldest session first, in
+both statements (:mod:`.sql`).
 """
 
 from __future__ import annotations
@@ -112,7 +112,8 @@ STRICT_TYPES: tuple[type[Node], ...] = (
     Lit, Ref, Gt, Gte, Lt, Lte, Eq, Neq, In, Not, Add, Sub, Mul, Div, Min, Max, Abs, Pow, AsRaw)
 #: History nodes that pick or count sessions, so their value doesn't depend on the order of the rows.
 EXACT_HISTORY_TYPES: tuple[type[Node], ...] = (Lag, Count, Since, ValueAt)
-EXACT_WINDOWS = ("max", "min")
+#: Windows that pick a value, and those both statements add up in the same order.
+EXACT_WINDOWS = ("max", "min", "mean", "sum", "std")
 
 
 def has_history(query: Query) -> bool:

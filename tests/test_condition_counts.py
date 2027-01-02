@@ -130,6 +130,7 @@ HISTORY_QUERIES = {
 HISTORY_FIELDS = {
     "max_of_lag": window("max", lag(ref("close"), 2), 4),
     "std": window("std", ref("close"), 6),
+    "total": window("sum", ref("close"), 7),
     "value_at": {"type": "value_at", "when": gt(ref("close"), lit(25)), "of": ref("highadj"), "sessions": lit(15)},
     "since": {"type": "since", "when": gt(ref("close"), lit(40)), "sessions": lit(12)},
     "raw_mean": {"type": "as_raw", "of": window("mean", ref("close"), 3)},
@@ -170,15 +171,6 @@ def _per_date(build) -> dict[str, list[list[str]]]:
     return out
 
 
-def _close(a: str, b: str) -> bool:
-    if a == b:
-        return True
-    try:
-        return abs(float(a) - float(b)) <= 1e-9 * max(1.0, abs(float(b)))
-    except ValueError:
-        return False
-
-
 _needs_local = pytest.mark.skipif(shutil.which("clickhouse") is None, reason="clickhouse binary not installed")
 
 
@@ -215,7 +207,7 @@ def test_history_values_over_a_range_equal_the_per_date_values_on_every_date():
         for row in rows:
             mine = got.pop((day, row[0]))
             for name, a, b in zip(names, mine, row[1:], strict=True):
-                assert _close(a, b), f"{name} of {row[0]} on {day}: range {a}, per date {b}"
+                assert a == b, f"{name} of {row[0]} on {day}: range {a}, per date {b}"
             compared += 1
     assert not got, "the range returns no row the per-date statement doesn't"
     assert compared > 300
@@ -237,7 +229,7 @@ def test_a_ticker_back_from_a_halt_is_unknown_until_its_warm_up_window_holds_the
 
 #: History fields whose values over a range are the per-date ones to the last digit (ADR 0158).
 EXACT_FIELDS = {
-    **{name: node for name, node in HISTORY_FIELDS.items() if name not in ("raw_mean", "std")},
+    **HISTORY_FIELDS, "mean_before": lag(window("mean", ref("highadj"), 5), 1),
     "lowest": window("min", ref("close"), 8), "before": lag(ref("close"), 1), "up_days": UP_DAYS["left"],
     "high_pct": {"type": "rank", "of": window("max", ref("close"), 6), "direction": "desc", "within": ref("sector")},
 }
@@ -323,13 +315,9 @@ def test_every_node_of_the_language_is_proven_or_read_per_date():
 
 
 @pytest.mark.parametrize("node, reason", [
-    *((window(fn, ref("close"), 5),
-        f"it reads the {word} of close over the last 5 sessions, which can differ in the last digit")
-      for fn, word in (("mean", "average"), ("sum", "total"), ("std", "standard deviation"))),
-    (lag(window("mean", ref("close"), 5), 2),
-     "it reads the average of close over the last 5 sessions, which can differ in the last digit"),
-    ({"type": "rank", "of": window("sum", ref("close"), 5), "direction": "desc"},
-     "it reads the total of close over the last 5 sessions, which can differ in the last digit"),
+    *((window(fn, ref("close"), 5), None) for fn in ("mean", "sum", "std")),
+    (lag(window("mean", ref("close"), 5), 2), None),
+    ({"type": "rank", "of": window("sum", ref("close"), 5), "direction": "desc"}, None),
     *(({"type": "count", "when": HIDING_NODES[kind], "sessions": lit(3)},
        f"it looks back over sessions at “{title}”, which can be known before the stock has every session "
        "looked back at inside it")
