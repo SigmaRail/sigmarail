@@ -136,13 +136,25 @@ def stage_v3_project(lean_root: Path, *, job_id: str, ir_id: str, package: Mappi
     return staged, write_run_files(project, capture)
 
 
-def run_answers(project: Path, package: Mapping[str, Any], index_hash: str, connect: Any) -> Any:
+def data_marker(strategy: Mapping[str, Any], stated_run_spec: Mapping[str, Any], *, client: Any) -> str:
+    """What is loaded for the run. Read it before the capture, and pass it to ``run_answers``."""
+    from sigmarail.v3_session_capture import run_marker
+    from sigmarail_spec.run_costs import ExpressionCosts, parse_run_costs
+
+    costs = parse_run_costs(stated_run_spec["costs"]) if "costs" in stated_run_spec else None
+    return run_marker(client, strategy, costs.row_fields() if isinstance(costs, ExpressionCosts) else (),
+                      stated_run_spec["end"])
+
+
+def run_answers(project: Path, package: Mapping[str, Any], index_hash: str, connect: Any, marker: str) -> Any:
     """What answers the run's requests for stocks its files don't list (ADR 0159 rule 8): start it
-    before LEAN and stop it after. ``connect`` makes its ClickHouse client."""
+    before LEAN and stop it after. ``connect`` makes its ClickHouse client, and ``marker`` is
+    ``data_marker`` from before the capture."""
     from sigmarail.v3_run_answers import RunAnswers
 
     return RunAnswers(project, strategy=package["strategy"], params=package["params"],
-                      capture=package["capture"], index_hash=index_hash, connect=connect)
+                      capture=package["capture"], index_hash=index_hash, connect=connect,
+                      marker=marker, end=str(package["run_spec"]["end"]))
 
 
 def record_capture_hash(project: Path, sessions_json: Path, written_index_hash: str) -> None:

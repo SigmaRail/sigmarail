@@ -59,6 +59,8 @@ class _SpyScreener:
             if "_sigmarail_ticker" in sql:
                 return _Result(["_sigmarail_date", "_sigmarail_ticker", "ticker"], [(d, "SPY", "SPY") for d in days])
             return _Result(["date", "ticker", "position"], [(d, "SPY", 1) for d in days])
+        if "build_state" in sql:  # what is loaded for the run (ADR 0159 rule 8)
+            return _Result(["marker"], [("1",)])
         if " IN " in sql:
             return _Result(["ticker"], [])
         return _Result(["ticker"], [("SPY",)])

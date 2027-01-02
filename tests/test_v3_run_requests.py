@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from sigmarail.v3_run_answers import RunAnswers
-from sigmarail.v3_session_capture import index_hash, without_dates, write_run_files
+from sigmarail.v3_session_capture import index_hash, run_marker, without_dates, write_run_files
 from sigmarail_lab.v3.decision import Bar
 from sigmarail_lab.v3.run_requests import CaptureFileError, RunRequests
 from sigmarail_lab.v3.runtime import Capture
@@ -47,7 +47,8 @@ class _Run:
         self.client = client or _Warehouse(FAKE_ROWS)
         self.client.close = lambda: None
         self.worker = RunAnswers(project, strategy=market_document(), params=PARAMS, capture=self.capture,
-                                 index_hash=self.staged, connect=lambda: self.client)
+                                 index_hash=self.staged, connect=lambda: self.client, end=DATES[-1],
+                                 marker=run_marker(_Warehouse(FAKE_ROWS), market_document(), (), DATES[-1]))
 
     def engine(self, **options) -> RunRequests:
         return RunRequests(self.folder, (self.folder / "index.jsonl").read_bytes(), **options)
@@ -94,6 +95,7 @@ def test_an_answer_covers_21_sessions(run, monkeypatch):
     run.worker._dates = dates
     read = []
     monkeypatch.setattr(run.worker, "_read", lambda days, tickers: read.append((days, tickers)) or {"others": {}})
+    run.worker._marker, run.worker._read_marker = "1", lambda client: "1"
 
     run.worker._answer(1, {"request": 1, "date": "2032-04-03", "tickers": ["B"]})
     run.worker._answer(2, {"request": 2, "date": "2032-04-24", "tickers": ["B"]})
@@ -164,6 +166,22 @@ def test_a_failed_read_stops_the_run_with_its_kind_and_no_more(tmp_path):
     run.worker.stop()
     assert str(stopped.value) == ("capture/failed.json says request 1 could not be answered: "
                                   "builtins.ConnectionRefusedError")
+
+
+@pytest.mark.parametrize("loaded, stops", [("2032-03-01", True), ("2032-03-04", False)])
+def test_a_load_of_the_runs_dates_after_its_capture_stops_it_and_a_later_dates_does_not(tmp_path, loaded, stops):
+    client = _Warehouse(FAKE_ROWS)
+    client.pieces[("daily_prices", loaded)] = 7
+    run = _Run(tmp_path, client)
+    run.worker.start()
+    try:
+        if stops:
+            with pytest.raises(CaptureFileError, match="could not be answered: .*DataLoadedDuringRun"):
+                run.engine().files("2032-03-02", {"B"})
+        else:
+            assert run.engine().files("2032-03-02", {"B"})
+    finally:
+        run.worker.stop()
 
 
 @pytest.mark.parametrize("index, reason", [
@@ -268,6 +286,21 @@ def test_a_run_asks_for_a_stock_it_follows_once_it_leaves_the_list(harness, run,
     assert [json.loads(p.read_bytes()) for p in sorted(run.folder.glob("request-????.json"))] == [
         {"request": 1, "date": "2032-03-02", "tickers": ["B"]}]
     assert list(capture.bars) == list(capture.others) == ["2032-03-03"]  # one date in memory
+
+
+def test_a_skipped_session_still_has_the_rows_of_a_stock_with_a_working_order(harness, run, monkeypatch):  # noqa: F811
+    """Its order can fill in the skipped session, and the fill's cost reads its row."""
+    algorithm = _started(harness, monkeypatch, run.project, run.capture, run.staged)
+    _follow(algorithm, "ordered")
+    algorithm._last_bars = {}
+    algorithm._benchmark["closes"] = []
+    algorithm.Time = datetime(2032, 3, 3, 9, 0)
+    run.worker.start()
+
+    algorithm._decide_session()
+
+    assert algorithm._decisions[-1]["reason"] == "no completed 2032-03-02 bar for any symbol: data not loaded"
+    assert algorithm._runtime.capture.cost_row("2032-03-02", "B") == {"adv20_dollar": 10e6, "closeunadj": 21.0}
 
 
 def test_a_row_the_run_did_not_ask_for_stops_it_and_is_never_unknown(harness, run, monkeypatch):  # noqa: F811
