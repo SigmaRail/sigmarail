@@ -128,6 +128,9 @@ class Capture:
     bars: Mapping[str, Mapping[str, Mapping[str, Any] | None]] = field(default_factory=dict)
     #: ``actions[as_of][symbol]`` is the dividends and splits that take effect at the date's session.
     actions: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    #: ADR 0159 rule 1, a backtest's only: ``next_splits[as_of][symbol]`` is the ratio of a split that
+    #: takes effect at the session after the date.
+    next_splits: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
     #: ADR 0150 rule 8, a paper deployment's only: ``benchmark[as_of]`` is ``{ticker, closeunadj, actions}``.
     benchmark: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     #: ADR 0159 rule 8, a backtest's only: the tickers it asked for on each date. ``None`` for a
@@ -161,6 +164,7 @@ class Capture:
             "query_sql_hash": data.get("query_sql_hash"),
             "bars": {d: {t: _bar_values(bar) for t, bar in bars.items()} for d, bars in (data.get("bars") or {}).items()},
             "actions": _by_date(data.get("actions") or {}, dict),
+            "next_splits": _by_date(data.get("next_splits") or {}, dict),
             "benchmark": _by_date(data.get("benchmark") or {}, dict),
         }
 
@@ -182,7 +186,7 @@ class Capture:
         computed, parsed = self._read_file(raw, as_of, f"capture/{as_of}.json", sha256)
         # The frozen fields keep their mappings; a date is added once and never changes.
         self.members[as_of] = parsed["members"][as_of]  # type: ignore[index]
-        for name in ("others", "cost_rows", "classification", "bars", "actions", "benchmark"):
+        for name in ("others", "cost_rows", "classification", "bars", "actions", "next_splits", "benchmark"):
             if as_of in parsed[name]:
                 getattr(self, name)[as_of] = parsed[name][as_of]
         # A date without a market row reads it as missing; the regime's ``missing`` decides (ADR 0033).
@@ -209,7 +213,7 @@ class Capture:
             raise CaptureFileError(f"{name} was queried with {parsed['query_sql_hash']}, "
                                    f"not the run's {self.query_sql_hash}")
         dated = [*parsed["others"], *(parsed["market"] or {}), *parsed["cost_rows"], *parsed["classification"],
-                 *parsed["bars"], *parsed["actions"], *parsed["benchmark"]]
+                 *parsed["bars"], *parsed["actions"], *parsed["next_splits"], *parsed["benchmark"]]
         if list(parsed["members"]) != [as_of] or any(d != as_of for d in dated):
             raise CaptureFileError(f"{name} must hold the one date {as_of}")
         return computed, parsed
@@ -220,7 +224,7 @@ class Capture:
         as_of = data_date.isoformat()
         _, parsed = self._read_file(raw, as_of, name, sha256)
         listed = {str(row["ticker"]) for row in self.members[as_of]}
-        for section in ("others", "cost_rows", "bars", "actions"):
+        for section in ("others", "cost_rows", "bars", "actions", "next_splits"):
             kept = getattr(self, section).setdefault(as_of, {})
             kept.update((t, value) for t, value in parsed[section].get(as_of, {}).items() if t not in listed)
         self.answered.setdefault(as_of, set()).update(tickers)  # type: ignore[union-attr]
@@ -228,7 +232,7 @@ class Capture:
     def forget_dates(self) -> None:
         """Drop every date. A backtest holds one at a time: its files stay on disk (ADR 0159)."""
         for section in (self.members, self.others, self.cost_rows, self.classification, self.market,
-                        self.bars, self.actions, self.benchmark, self.answered):
+                        self.bars, self.actions, self.next_splits, self.benchmark, self.answered):
             if section is not None:
                 section.clear()  # type: ignore[attr-defined]
 
@@ -260,6 +264,13 @@ class Capture:
             return None
         return Bar(session=as_of, open=row["open"], high=row["high"], low=row["low"],
                    close=row["closeunadj"], volume=row["volume"])
+
+    def splits_after(self, as_of: date) -> Mapping[str, float]:
+        """The splits that take effect at the session after the date, of every stock its files name.
+        A file without them stops the run: a split the decision missed would be a wrong price."""
+        if as_of.isoformat() not in self.next_splits:
+            raise CaptureFileError(f"capture/{as_of}.json does not say which splits come next; start the run again")
+        return self.next_splits[as_of.isoformat()]
 
     def tickers(self) -> set[str]:
         """Every ticker captured on any date, in the Universe or dropped from it."""

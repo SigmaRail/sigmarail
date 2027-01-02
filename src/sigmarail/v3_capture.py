@@ -19,7 +19,8 @@ could give another value, uses the per-date statement for the whole run. A chang
 screener's data between two statements isn't detected.
 
 A date also holds the ``bars`` of its members and the ``actions`` (dividends and splits) that
-take effect at its session, as LEAN reads them (``sigmarail.v3_run_prices``).
+take effect at its session, as LEAN reads them (``sigmarail.v3_run_prices``), and a backtest's the
+``next_splits`` that take effect at the session after it.
 
 ADR 0041: an ``others`` row ranks against the Universe population, the rows that pass
 ``where`` on that date. A ticker that passed ``where`` but fell outside the limit has its
@@ -42,7 +43,7 @@ carries (``sigmarail_lab.v3.runtime.Capture``)::
     {"kind": "sigmarail.universe_capture", "version": 2, "fields": [...],
      "members": {as_of: [row, ...]}, "others": {as_of: {ticker: row}},
      "bars": {as_of: {ticker: bar or None}}, "actions": {as_of: {ticker: [{action, value}, ...]}},
-     "market": {as_of: {field: value}},
+     "next_splits": {as_of: {ticker: ratio}}, "market": {as_of: {field: value}},
      "classification": {as_of: {"rows": n, "not_pit": k}}, "query_sql_hash": "sha256:..."}
 
 Output is deterministic: dates ascending, members in query order (the compiled query
@@ -53,8 +54,8 @@ always ends its ordering with ``ticker``), others keyed by ticker in ascending o
 decision dates read so far.
 
 The rows of a long, wide run don't fit in memory (issue #1331), so :func:`build_capture` keeps
-each date's rows in a temporary file as they arrive: its ``members``, ``bars``, ``actions`` and
-``cost_rows`` are ``sigmarail_lab.v3.session_rows.SessionRows``, which read like the mappings
+each date's rows in a temporary file as they arrive: its ``members``, ``bars``, ``actions``,
+``next_splits`` and ``cost_rows`` are ``sigmarail_lab.v3.session_rows.SessionRows``, which read like the mappings
 above. ``close_sessions`` frees the file once the files are written.
 """
 
@@ -88,7 +89,7 @@ from sigmarail.universe_v3 import (
     sql_hash,
     why_not_by_range,
 )
-from sigmarail.v3_run_prices import BAR_FIELDS, BAR_TABLE, run_action_rows, run_bar_rows
+from sigmarail.v3_run_prices import BAR_FIELDS, BAR_TABLE, next_session_splits, run_action_rows, run_bar_rows
 from sigmarail_lab.v3.session_rows import SessionRows
 
 logger = logging.getLogger(__name__)
@@ -205,7 +206,7 @@ def build_capture(
         day = max(missing for _, missing in unloaded.values())
         raise RuntimeError(f"The market data for {day} is not fully loaded yet. Start the run again once it is.")
 
-    members, bars, actions, cost_values = SessionRows.spool(4)
+    members, bars, actions, next_splits, cost_values = SessionRows.spool(5)
     try:
         # The per-date statement names the capture's query, however it is read. Its text does not
         # depend on the date.
@@ -217,6 +218,8 @@ def build_capture(
             logger.info("Reading the Universe query for %s sessions one session at a time, because of this query: %s",
                         len(dates), reason)
         ordered_sessions, listed = sorted(sessions), {}
+        # The last date's next session is the run's end, when the exchange is open then.
+        later_sessions = [*ordered_sessions, end_d.isoformat()]
         report("members", 0, len(dates))
         for found in _members_by_statement(query_json, values, dates, client, reason is None):
             for day, rows in found.items():
@@ -225,7 +228,8 @@ def build_capture(
             # A month's prices are read together, however many statements its members took.
             if len(members) == len(dates) or dates[len(members)][:7] != day[:7]:
                 for section, by_date in ((bars, run_bar_rows(listed, client=client)),
-                                         (actions, run_action_rows(listed, ordered_sessions, client=client))):
+                                         (actions, run_action_rows(listed, ordered_sessions, client=client)),
+                                         (next_splits, next_session_splits(listed, later_sessions, client=client))):
                     for priced, prices in by_date.items():
                         section.add_values(priced, prices)
                 listed = {}
@@ -253,6 +257,7 @@ def build_capture(
         "others": {},
         "bars": bars,
         "actions": actions,
+        "next_splits": next_splits,
         **({} if market is None else {"market": market}),
         **({"cost_fields": costs, "cost_rows": cost_values} if costs else {}),
         "classification": classification,

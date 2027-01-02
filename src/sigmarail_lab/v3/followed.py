@@ -1,0 +1,199 @@
+"""The stocks LEAN simulates in a backtest: those with an order, a position or a fill to count (#1669).
+
+A Universe lists thousands of stocks over a run and orders a few. LEAN needs a stock's prices only to
+fill its orders, value its shares and apply its splits and dividends, so a stock is subscribed when
+its first order is about to be sent and dropped once it is flat with no order working. A later order
+subscribes it again. The prices loaded last are kept for that, up to ``PRICES_KEPT`` stocks. The rules read every other stock's bar and splits from the run's capture files
+(ADR 0159), which hold the same rows.
+
+LEAN is to see what it would have seen had it followed the stock all along:
+
+* the security starts with the bar of the decision's data date, in the share terms LEAN would have
+  it in at the decision, so an order is accepted, or fills at that close, as before;
+* LEAN repeats a stock's last bar, without volume, in a session it has none; but not before the
+  subscription's own first bar, so until then the repeat is made here;
+* LEAN's totals of fees, profit and sales forget a security that is added again, so they are given
+  to the new one.
+
+This module imports nothing from LEAN.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable
+from dataclasses import replace
+from datetime import date
+from math import prod
+from typing import Any
+
+from sigmarail_lab.v3.decision import Bar
+from sigmarail_lab.v3.price_loading import evict_prices
+
+#: Stocks whose prices are kept loaded: about 115 KB each for 20 years, and a query for a stock that
+#: was let go costs as much time as loading ten more with it.
+PRICES_KEPT = 2000
+
+
+class FollowedStocks:
+    """Which stocks a backtest has subscribed, in ``algorithm._symbols``, and the others' prices."""
+
+    def __init__(self, algorithm: Any, provider: Any, trade_bar: Callable[[Any, Bar, float], Any]):
+        self._algorithm = algorithm
+        self._provider = provider
+        self._trade_bar = trade_bar
+        #: The last decision's bar of each stock that isn't followed.
+        self._bars: dict[str, Bar] = {}
+        #: Their splits since the last decision, new shares per old.
+        self._splits: dict[str, float] = {}
+        #: Followed stocks whose subscription has had no bar yet, and the bar LEAN has for them.
+        self._waiting: dict[str, Bar] = {}
+        #: The stocks whose prices are loaded, the one used longest ago first.
+        self._loaded: dict[str, None] = {}
+        #: The totals of the securities that were dropped.
+        self._totals: dict[str, tuple[Any, ...]] = {}
+
+    # -- what the rules read --------------------------------------------------
+
+    def read_splits(self, data_date: date, mode: str) -> None:
+        """Take the splits of the stocks that aren't followed that LEAN would have applied by the
+        decision: at the close those of the data date, before the open those of the session to come."""
+        algorithm, capture = self._algorithm, self._algorithm._runtime.capture
+        if mode == "before_open":
+            ratios = dict(capture.splits_after(data_date))
+        else:
+            ratios = {ticker: prod(event["value"] for event in events if event["action"] == "split")
+                      for ticker, events in capture.actions.get(data_date.isoformat(), {}).items()}
+        for ticker, ratio in ratios.items():
+            if ratio != 1 and ticker not in algorithm._symbols:
+                self._splits[ticker] = self._splits.get(ticker, 1.0) * ratio
+
+    def splits(self) -> dict[str, float]:
+        return dict(self._splits)
+
+    def bars(self, data_date: date) -> dict[str, Bar]:
+        """The data date's bars of the stocks its files hold that aren't followed. One without a bar
+        that day repeats the last decision's, without volume, as LEAN does for a followed stock."""
+        algorithm, capture = self._algorithm, self._algorithm._runtime.capture
+        bars = {}
+        for ticker in capture.tickers():
+            if ticker in algorithm._symbols:
+                continue
+            bar = capture.bar(data_date, ticker)
+            if bar is not None:
+                bars[ticker] = Bar(data_date, *(float(v) for v in (bar.open, bar.high, bar.low, bar.close, bar.volume)))
+            elif ticker in self._bars:
+                bars[ticker] = replace(self._bars[ticker], session=data_date, volume=0.0)
+        self._bars = bars
+        return dict(bars)
+
+    # -- following ------------------------------------------------------------
+
+    def follow(self, tickers: Iterable[str], mode: str) -> None:
+        """Subscribe the stocks about to be ordered. Called after the decision has read ``bars`` and
+        ``splits``, which end with it."""
+        algorithm = self._algorithm
+        new = sorted(set(tickers) - set(algorithm._symbols))
+        benchmark = algorithm._ticker_of(algorithm._anchor)
+        self._load([ticker for ticker in new if ticker != benchmark])
+        for ticker in new:
+            bar = self._bars.pop(ticker, None)
+            if ticker == benchmark:
+                symbol = algorithm._anchor  # subscribed throughout, so LEAN has its bar
+            else:
+                symbol = algorithm._subscribe(ticker)
+                security = algorithm.Securities[symbol]
+                self._give_totals(ticker, security)
+                if bar is not None:
+                    ratio = self._splits.get(ticker, 1.0) if mode == "before_open" else 1.0
+                    security.SetMarketPrice(self._trade_bar(symbol, bar, ratio))
+                    self._waiting[ticker] = bar
+            algorithm._symbols[ticker] = symbol
+            if bar is not None:
+                algorithm._last_bars[ticker] = bar
+            algorithm._holdings.add(ticker)
+        if new:
+            algorithm._symbols = dict(sorted(algorithm._symbols.items()))
+        self._splits = {}
+
+    def _load(self, tickers: list[str]) -> None:
+        """Have the prices of ``tickers`` loaded. If some aren't, the day's other stocks are loaded in
+        the same queries, as the next orders are mostly for those; the stocks used longest ago go."""
+        if not all(ticker in self._loaded for ticker in tickers):
+            used = [*(ticker for ticker in self._bars if ticker not in tickers), *tickers]
+            self._algorithm._preload_prices([ticker for ticker in used if ticker not in self._loaded])
+        else:
+            used = tickers
+        for ticker in used:
+            self._loaded.pop(ticker, None)
+            self._loaded[ticker] = None
+        keep = {*self._algorithm._symbols, *tickers}
+        spare = [ticker for ticker in self._loaded if ticker not in keep]
+        gone = spare[:max(0, len(self._loaded) - PRICES_KEPT)]
+        for ticker in gone:
+            del self._loaded[ticker]
+        evict_prices(self._provider, gone)
+
+    def release(self, ordered: Iterable[str]) -> None:
+        """Drop each followed stock that is flat, with no order working, none about to be sent and no
+        fill the next decision has still to count."""
+        algorithm = self._algorithm
+        counted, _ = algorithm._runtime.tickers_followed()
+        needed = (set(ordered) | counted | set(algorithm._holdings.held())
+                  | {record["symbol"] for record in algorithm._order_log().open_records()}
+                  | {fill.symbol for fill in algorithm._fills_since_decision}
+                  | set(getattr(algorithm, "_closed_by_sale", ())))
+        dropped = [ticker for ticker in algorithm._symbols if ticker not in needed]
+        for ticker in dropped:
+            symbol = algorithm._symbols.pop(ticker)
+            algorithm._holdings.remove(ticker)
+            getattr(algorithm, "_open_sales", {}).pop(ticker, None)
+            self._waiting.pop(ticker, None)
+            bar = algorithm._last_bars.pop(ticker, None)
+            if bar is not None:
+                self._bars[ticker] = bar
+            if symbol == algorithm._anchor:
+                continue
+            held = algorithm.Securities[symbol].Holdings
+            self._totals[ticker] = (held.TotalFees, held.TotalDividends, held.Profit - held.TotalDividends,
+                                    held.TotalSaleVolume)
+            algorithm.RemoveSecurity(symbol)
+
+    def _give_totals(self, ticker: str, security: Any) -> None:
+        fees, dividends, profit, sales = self._totals.pop(ticker, (0, 0, 0, 0))
+        held = security.Holdings
+        if held.TotalFees or held.TotalSaleVolume:
+            return  # the same security: it kept them
+        for total, give in ((fees, held.AddNewFee), (dividends, held.AddNewDividend),
+                            (profit, held.AddNewProfit), (sales, held.AddNewSale)):
+            if total:
+                give(total)
+
+    # -- a session without a bar, before the subscription's first ------------------
+
+    def repeat_bar(self, security: Any) -> None:
+        """Before an order of ``security`` is judged: give it the session's bar if it has to be the
+        last one again. Its session is the benchmark's latest, which has a bar in every one."""
+        algorithm = self._algorithm
+        ticker = algorithm._ticker_of(security.Symbol)
+        bar = self._waiting.get(ticker)
+        if bar is None:
+            return
+        latest = algorithm._last_bar_of(security)
+        if latest is not None and latest[0] > bar.session.isoformat():
+            del self._waiting[ticker]  # its own bars have begun
+            return
+        session = date.fromisoformat(algorithm._last_bar_of(algorithm.Securities[algorithm._anchor])[0])
+        if session > bar.session:
+            self._waiting[ticker] = bar = replace(bar, session=session, volume=0.0)
+            security.SetMarketPrice(self._trade_bar(security.Symbol, bar, 1.0))
+
+    def repeat_bars(self) -> None:
+        """At a session's bars: the same for every stock still without one of its own."""
+        algorithm = self._algorithm
+        for ticker in list(self._waiting):
+            self.repeat_bar(algorithm.Securities[algorithm._symbols[ticker]])
+            if ticker in self._waiting:
+                algorithm._last_bars[ticker] = self._waiting[ticker]
+
+
+__all__ = ["FollowedStocks"]

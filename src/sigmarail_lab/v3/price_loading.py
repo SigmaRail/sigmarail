@@ -4,6 +4,10 @@ LEAN's ClickHouse data provider answers a ticker it hasn't loaded with queries f
 a run that subscribes thousands waits on thousands. Its ``PreHydrate`` loads many tickers with the
 same queries and keeps the same bars and factor files. A ticker with no bars is not kept, and LEAN
 asks for it again by itself.
+
+What the provider keeps, it keeps to the end, and a failed query for the splits and dividends leaves
+it with bars that have none. It offers no way to let prices go or to learn of the failure, so both
+are done on its private fields, and a field that is not there stops the run.
 """
 
 from __future__ import annotations
@@ -31,6 +35,41 @@ def preload_prices(provider, tickers: Iterable[str], log: Callable[[str], None])
     return loaded
 
 
+class ActionsNotLoaded(RuntimeError):
+    """LEAN has prices without their splits and dividends, so the run's results would be wrong."""
+
+
+def _private(provider, name: str):
+    from System.Reflection import BindingFlags
+
+    field = provider.GetType().GetField(
+        name, BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static)
+    if field is None:
+        raise RuntimeError(f"this engine's ClickHouse data provider has no {name}")
+    return field.GetValue(provider)
+
+
+def evict_prices(provider, tickers: Iterable[str]) -> None:
+    """Let go of the bars and factor files ``provider`` holds for ``tickers``."""
+    tickers = list(tickers)
+    if provider is None or not tickers:
+        return
+    from System.Collections import IDictionary
+
+    for name, key in (("_zipBytesCache", "equity/usa/daily/{}.zip"),
+                      ("_factorFileCache", "equity/usa/factor_files/{}.csv")):
+        cache = IDictionary(_private(provider, name))
+        for ticker in tickers:
+            cache.Remove(key.format(ticker.lower()))
+
+
+def check_actions_loaded(provider) -> None:
+    """Stop the run if a query for splits and dividends has failed: LEAN logs it and goes on."""
+    if provider is not None and int(_private(provider, "_actionsUnavailableLogged")):
+        raise ActionsNotLoaded("The splits and dividends could not be read from the database, so this "
+                               "backtest was stopped. Start it again.")
+
+
 def lean_provider():
     """LEAN's ClickHouse data provider, or None when this engine runs without it."""
     from clr import AddReference
@@ -41,4 +80,5 @@ def lean_provider():
     return ClickHouseDataProvider.Current
 
 
-__all__ = ["TICKERS_PER_QUERY", "lean_provider", "preload_prices"]
+__all__ = ["TICKERS_PER_QUERY", "ActionsNotLoaded", "check_actions_loaded", "evict_prices", "lean_provider",
+           "preload_prices"]
