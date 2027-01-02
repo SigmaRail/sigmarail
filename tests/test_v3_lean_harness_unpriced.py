@@ -39,7 +39,9 @@ def harness(monkeypatch):
     stub.__all__ = ["QCAlgorithm", "FeeModel", "OrderStatus", "UpdateOrderFields", "SplitType"]
     monkeypatch.setitem(sys.modules, "AlgorithmImports", stub)
     monkeypatch.delitem(sys.modules, "sigmarail_lab.v3.lean_algorithm", raising=False)
-    yield importlib.import_module("sigmarail_lab.v3.lean_algorithm")
+    module = importlib.import_module("sigmarail_lab.v3.lean_algorithm")
+    monkeypatch.setattr(module, "lean_provider", lambda: None)  # LEAN's engine isn't here
+    yield module
     sys.modules.pop("sigmarail_lab.v3.lean_algorithm", None)
 
 
@@ -141,7 +143,7 @@ def test_an_order_lean_refuses_at_submission_is_recorded_with_its_reason(harness
     assert event["error_code"] == "SecurityPriceZero"
     assert event["message"].startswith("SecurityPriceZero: SATS: The security does not have an accurate price")
     # The runtime sees the latest order for the symbol, rejected, with LEAN's reason.
-    states = {s.symbol: s for s in algorithm._order_states()}
+    states = algorithm._order_log().last_by_symbol()
     assert (states["SATS"].order_id, states["SATS"].status) == (-2, "rejected")
     assert states["SATS"].message.startswith("SecurityPriceZero")
 
@@ -153,7 +155,7 @@ def test_a_full_sale_refused_at_submission_leaves_the_attached_stop(harness):
     algorithm = _algorithm(harness, bars, decide=lambda context: [OrderIntent("AAA", -10, "moo", "v3:exit")],
                            tickets=[_refused_ticket()])
     algorithm._orders[7] = {"order_id": 7, "symbol": "AAA", "quantity": -10, "order_type": harness.PROTECTIVE_STOP,
-                            "status": "pending", "stop": 45.0, "events": []}
+                            "status": "pending", "submitted_for": "2026-07-10", "stop": 45.0, "events": []}
     algorithm._protective = {"AAA": 7}
     algorithm._runtime = types.SimpleNamespace(
         book=types.SimpleNamespace(positions={"AAA": types.SimpleNamespace(stop=45.0, stop_attached=True)}), records=[])
