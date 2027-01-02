@@ -7,7 +7,7 @@ This document covers the application: which components exist, what each owns, an
 
 ## 1. What runs
 
-One host runs the Compose stack in `deploy/compose.primary.yml`, built from the primary checkout. ClickHouse runs on a separate machine, and containers reach it at the address `SIGMARAIL_CLICKHOUSE_ADDR` gives (the compose file's header lists the routes).
+One host runs the Compose stack in `deploy/compose.primary.yml`, built from the primary checkout. ClickHouse runs on a separate machine, and containers reach it through the `clickhouse-route` service (#1269), which uses the cable while it is up and the machine's tailnet address when it is not (`SIGMARAIL_CLICKHOUSE_ADDR` overrides the address; the compose file's header lists the routes).
 
 | Service | Built from | Role |
 |---|---|---|

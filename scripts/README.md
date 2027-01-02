@@ -12,8 +12,8 @@ it today.
 | `data-dev.sh` | Runs the work folder's data code against staging in the development container (ADR 0133). | The Lead | live |
 | `data-rebuild.sh` | Runs a long staging rebuild (a full populate) in its own container, from a checkout of its own beside the work folder (ADR 0163). | The Lead, with the owner's yes and reason for that run | live |
 | `data-updater.sh` | Builds, starts, stops and holds the nightly updater container, always from `origin/main`. | The Lead | live; the nightly run is suspended while a staging fix is in development |
-| `data-secrets.sh` | The Keychain reads and Compose settings the data and paper scripts share. | Sourced by `data-dev.sh`, `data-rebuild.sh`, `data-updater.sh` and `paper-runner.sh` | live |
-| `paper-runner.sh` | Starts or replaces the paper runner's container with its price key from the Keychain, and shows it and the paper deployments' containers. It never stops a paper deployment. | The Lead | live |
+| `data-secrets.sh` | The Keychain reads, Compose settings and `clickhouse-route` check the data and paper scripts share. | Sourced by `data-dev.sh`, `data-rebuild.sh`, `data-updater.sh` and `paper-runner.sh` | live |
+| `paper-runner.sh` | Starts or replaces the paper runner's container with its price key from the Keychain, and shows it and the paper deployments' containers. It never stops a paper deployment, and `up` refuses while `clickhouse-route` is not running. | The Lead | live |
 | `daily-update.sh` | The nightly job itself: the Sharadar load, a populate of the recent dates, the audit, rates and minute bars, then a populate of the stale history. Before it would pass `SIGMARAIL_HISTORY_PIECE_LIMIT` pieces (100,000 unless set), at its start or partway, and counting what unapproved history runs rebuilt since the last complete one, the history populate is held for the owner's approval. It stays held on later nights until an approved one of the whole schedule completes, or nothing is stale; the night still counts as updated. | The updater container's scheduler | live |
 | `check-part-files.sh` | Read-only check that every active ClickHouse part has the files its checksums name. | The Lead, after a ClickHouse host problem | live |
 | `compare-screener-components.py` | Runs a screen, a look-back and a query over all three component tables on the present screener table and on the components; prints whether the results are equal, and each way's time and memory; read-only (#1682). | The Lead, before queries switch to the component tables | live |
@@ -94,7 +94,9 @@ commands. The SigmaRail loader also accepts mounted secret-file paths through
 commit. Whatever branch, uncommitted or untracked files the work folder holds never reach the
 updater. Both refuse while an update runs or a hold is set (#708).
 
-`up` builds and starts only the `data-updater` service. It waits for the next scheduled
+`up` builds and starts only the `data-updater` service. `up` and `run` refuse while
+`clickhouse-route`, the updater's way to ClickHouse, is not running (unless
+`SIGMARAIL_CLICKHOUSE_ADDR` names another address). The updater waits for the next scheduled
 weekday time; it does not start an update at once. `run` is the explicit one-off update of
 staging, in the image as built from `main`. Both require acknowledgement. `hold <reason>`
 keeps the container from being recreated, stopped or run during a job of several steps, and
@@ -116,11 +118,13 @@ SIGMARAIL_LEAD_DATA_STEP=1 ./scripts/data-dev.sh stop
 It is the updater's image, settings and secrets with no scheduler. The work folder's
 `src/sigmarail` and Spec package source are mounted read-only and come first on the import
 path, so a job runs exactly what the work folder holds; nothing is copied and no image is
-rebuilt. `up` starts only this container. `run` refuses from a secondary worktree, while
-`origin/main` holds work the branch lacks, and while a load or populate runs in this
-container, the nightly updater or a rebuild container. The containers share the `sigmarail_data_updater` volume, and so the populate
-lock and the logs. The image holds the installed dependencies: after a dependency change on
-`main`, run `data-updater.sh build` and `data-dev.sh up` again.
+rebuilt. `up` starts only this container, and refuses while `clickhouse-route`, its way to
+ClickHouse, is not running (unless `SIGMARAIL_CLICKHOUSE_ADDR` names another address). `run`
+refuses from a secondary worktree, while `origin/main` holds work the branch lacks, and
+while a load or populate runs in this container, the nightly updater or a rebuild container.
+The containers share the `sigmarail_data_updater` volume, and so the populate lock and the
+logs. The image holds the installed dependencies: after a dependency change on `main`, run
+`data-updater.sh build` and `data-dev.sh up` again.
 
 A module that reads standard input is told so with `-`, and `run` passes the input on. The
 container sees no other host folder.
@@ -147,7 +151,8 @@ SIGMARAIL_LEAD_DATA_STEP=1 ./scripts/data-rebuild.sh stop
 - `start` refuses without the reason, from a secondary worktree, when the branch lacks work on
   `origin/main`, when the checkout holds uncommitted files, and while another writer is up: a
   rebuild container, any nightly updater container (stop it first), or a data job in the
-  development container. The reason is the first line of the container's log.
+  development container. It also refuses while `clickhouse-route` is not running, as `up` does
+  above. The reason is the first line of the container's log.
 - While a rebuild runs, `data-dev.sh run` and `data-updater.sh up` and `run` refuse: one writer
   at a time. Merges, deploys, reads of staging and code work in the work folder go on. Leave
   the rebuild's checkout alone until it finishes.

@@ -48,6 +48,7 @@ case "${1:-}" in
       echo "Set SIGMARAIL_ALPACA_PROFILE_ID, or save the profile ID in $ALPACA_PROFILE_FILE, then run up again." >&2
       exit 2
     fi
+    refuse_without_route compose paper-runner
     # --force-recreate: without it Compose keeps a running container whose secret has changed.
     # --no-deps and the one service name: no other service is recreated. Orphans are left alone
     # and nothing else is stopped, so paper deployments' containers are never touched here.

@@ -164,8 +164,9 @@ case "${1:-}" in
     source "$SCRIPT_DIR/data-secrets.sh"
     [[ -x "$PYTHON_BIN" ]] || { echo "Python environment not found at $PYTHON_BIN. Set SIGMARAIL_CREDENTIALS_PYTHON." >&2; exit 1; }
     CHECKOUT="${SIGMARAIL_REBUILD_CHECKOUT:-$WORKSPACE_ROOT/sigmarail-rebuild}"
-    branch="$(prepare_checkout "$base")"
     load_keychain_secrets
+    refuse_without_route compose data-rebuild
+    branch="$(prepare_checkout "$base")"
     export SIGMARAIL_REBUILD_CHECKOUT="$CHECKOUT"
     export SIGMARAIL_BUILD_BRANCH="$branch"
     SIGMARAIL_BUILD_REVISION="rebuild-$(git -C "$CHECKOUT" rev-parse --short=7 HEAD)"

@@ -28,7 +28,12 @@ RUNNER_STUB = r"""#!/bin/sh
 """
 
 DOCKER_STUB = r"""#!/usr/bin/env bash
-# Records every docker call, and for compose whether the price key was in its environment.
+# Records every docker call, and for compose whether the price key was in its environment. The
+# route check only reads, so it is answered and not recorded; STUB_ROUTE_DOWN stops the route.
+case "$*" in
+  *" config paper-runner") echo "      SIGMARAIL_CLICKHOUSE_HOST: clickhouse-route"; exit 0 ;;
+  ps*service=clickhouse-route*) [[ -n "${STUB_ROUTE_DOWN:-}" ]] || echo routecontainer; exit 0 ;;
+esac
 {
   echo "docker $*"
   [[ "$1" == compose ]] && echo "alpaca=${SIGMARAIL_DATA_UPDATER_ALPACA_CREDENTIALS:-}"
@@ -159,6 +164,14 @@ def test_up_refuses_without_a_saved_price_key(script):
     assert result.returncode == 2
     assert "The paper runner needs the Alpaca price key" in result.stderr
     assert calls == [], "nothing is started or replaced"
+
+
+def test_up_refuses_while_the_route_to_clickhouse_is_down(script):
+    result, calls = script("up", SIGMARAIL_ALPACA_PROFILE_ID="profile-1", STUB_ALPACA=ALPACA, STUB_ROUTE_DOWN="1")
+
+    assert result.returncode == 1
+    assert "clickhouse-route is not running, so paper-runner could not reach ClickHouse" in result.stderr
+    assert calls == [], "the running container is left as it is"
 
 
 def test_status_only_reads(script):

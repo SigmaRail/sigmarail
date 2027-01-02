@@ -21,12 +21,16 @@ SCRIPTS = ROOT / "scripts"
 REASON = "prices restated after the split fix"
 
 # A stand-in for docker: it records each call, lists a running container per service named in
-# RUNNING and a finished one per service named in EXITED, answers the running-job probe from
-# BUSY_<container>, and for compose records the settings the rebuild service is given.
+# RUNNING and a finished one per service named in EXITED, lists the route unless ROUTE_DOWN is
+# set, answers the running-job probe from BUSY_<container>, and for compose records the settings
+# the rebuild service is given.
 FAKE_DOCKER = r"""#!/usr/bin/env bash
+# The route check only reads the address, so it is answered and not recorded.
+[[ "$*" == *" config data-rebuild" ]] && { echo "      SIGMARAIL_DATABASE_HOST: clickhouse-route"; exit 0; }
 printf '%s\n' "$*" >> "$DOCKER_LOG"
 case "$1" in
   ps)
+    [[ "$*" == *service=clickhouse-route* && -z "${ROUTE_DOWN:-}" ]] && echo id-route
     for service in data-dev data-updater data-rebuild; do
       if [[ "$*" == *"service=$service"* ]]; then
         [[ "$*" != *status=exited* && " ${RUNNING:-} " == *" $service "* ]] && echo "id-$service"
@@ -126,6 +130,15 @@ START = ("start", "--", "--mode", "prod", "--metrics")
 def _checkout(tmp_path: Path) -> Path:
     """Where the rebuild's code goes by default: beside the work folder, not in it."""
     return tmp_path / "sigmarail-rebuild"
+
+
+def test_start_refuses_while_the_route_to_clickhouse_is_down(work, tmp_path):
+    result, calls = _run(work, tmp_path, *START, ROUTE_DOWN="1")
+
+    assert result.returncode == 1
+    assert "clickhouse-route is not running, so data-rebuild could not reach ClickHouse" in result.stderr
+    assert not any(" run " in call for call in calls)
+    assert not _checkout(tmp_path).exists(), "no checkout or branch is made for a rebuild that cannot start"
 
 
 @pytest.mark.parametrize("reason", [None, "", "  "])
