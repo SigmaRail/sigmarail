@@ -70,6 +70,13 @@ from sigmarail.transform_sql import output_columns, view_call
 SPLIT_DELETE_PARTS = 64
 SPLIT_DELETE_PARTITIONS = 12
 
+# A delete that matches rows in more than one partition is sent once for each partition when
+# the table has more parts than SPLIT_DELETE_PARTS and the rows are in at most
+# SPLIT_DELETE_PARTITIONS partitions (a six-month chunk of a table partitioned by month is in
+# seven); otherwise it is one delete over the table. See ``Driver._delete_in_partitions``.
+SPLIT_DELETE_PARTS = 64
+SPLIT_DELETE_PARTITIONS = 12
+
 logger = logging.getLogger(__name__)
 
 Key = Tuple[str, date, date]
