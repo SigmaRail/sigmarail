@@ -46,10 +46,11 @@ from sigmarail_lab.v3.order_records import (
 )
 from sigmarail_lab.v3.paper_account import PaperAccount
 from sigmarail_lab.v3.paper_corporate_actions import AccountActions
-from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_JSON_BYTES, SESSION_RECORD_PROJECTION_AFTER
+from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_STORED_BYTES, SESSION_RECORD_PROJECTION_AFTER
 from sigmarail_lab.v3.live_protection import AT_CLOSE_DEADLINE, BEFORE_OPEN_DEADLINE, STOP_TAG, OpenOrder, Protection
 from sigmarail_lab.v3.price_loading import lean_provider, preload_prices
 from sigmarail_lab.v3.runtime import Capture, CaptureFileError, StrategyRuntime
+from sigmarail_lab.v3.session_record_file import RecordWriter
 from sigmarail_lab.v3.stage_timer import StageTimer, timed
 from sigmarail_lab.v3.run_package import (
     LEAN_PARAMETER_INDEX_SHA256,
@@ -853,6 +854,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._decisions = []
         self._sessions = []
         self._corporate_actions = []
+        # A backtest's record is written to disk as the run goes; a paper run keeps its own in memory.
+        self._record_file = None if self._paper or spec.end is None else RecordWriter(
+            _record_path(), sort_keys=True)
         self._decided_sessions = set()
         # The sessions the run will record (#206, #208): the exchange's sessions in the run's
         # dates, which the schedule below decides.
@@ -1750,7 +1754,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if mode == "at_close":
             self._rerecord_session()  # with the orders the decision placed at the close
         runtime = getattr(self, "_runtime", None)
-        self._count_record_bytes(record, runtime.records[-1] if runtime is not None and runtime.records else None)
+        self._count_listed(record, runtime.records[-1] if runtime is not None and runtime.records else None)
         self._check_record_size()
         if getattr(self, "_paper", False):
             self._write_paper_session(record)
@@ -1781,7 +1785,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         retry = "; not tried again today (ADR 0099 rule 3)" if getattr(self, "_paper", False) else ""
         self._alert(kind, message or f"session {record['session']} skipped, {reason}{retry}",
                     session=record["session"])
-        self._count_record_bytes(record)
+        self._count_listed(record)
         self._check_record_size()
         if getattr(self, "_paper", False):
             if getattr(self, "_state_key", None) is not None:
@@ -1795,6 +1799,30 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         """Take back what a new record replaces, so only what is kept is counted (#1422)."""
         self._record_bytes = getattr(self, "_record_bytes", 0) - self._stored_bytes(*items)
 
+    def _count_listed(self, *items):
+        """Count items of the record's long lists, unless they are counted as the file is written."""
+        if getattr(self, "_record_file", None) is None:
+            self._count_record_bytes(*items)
+
+    @timed("record")
+    def _write_recorded(self):
+        """Write what the run has recorded and no longer changes to the record's file, and let it go (#1669).
+
+        The last decision, slot record and session stay: the session's fills can still change it.
+        """
+        writer = self._record_file
+        for name, items, keep in (("decisions", self._decisions, 1), ("slot_records", self._runtime.records, 1),
+                                  ("sessions", self._sessions, 1), ("corporate_actions", self._corporate_actions, 0)):
+            done = len(items) - keep
+            if done > 0:
+                writer.add(name, items[:done])
+                del items[:done]
+
+    def _recorded(self, name, items):
+        """How many items of one of the record's lists the run has recorded, written or not."""
+        writer = getattr(self, "_record_file", None)
+        return len(items) + (writer.count(name) if writer is not None else 0)
+
     @staticmethod
     def _stored_bytes(*items):
         return sum(len(json.dumps(item, separators=(",", ":"), default=str)) for item in items if item is not None)
@@ -1803,30 +1831,34 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         """Stop the run early when its session record would be larger than SigmaRail stores (#206).
 
         The record grows with universe width times sessions, and it can grow faster later in the
-        run as holdings build up or turnover rises (#208). Every part it writes (decisions, slot
-        records, sessions, orders and their events, corporate actions, benchmark) is counted as
-        it is recorded. Once enough sessions are recorded, and after every later one, the
-        remaining sessions are projected at the faster of the average rate so far and the
-        recent rate; the run stops with the limit stated rather than failing after LEAN finishes.
+        run as holdings build up or turnover rises (#208). What a backtest has written is counted
+        at its size in the file; what it keeps to the end (orders and their events, benchmark) is
+        counted as plain JSON, which is more than it will take. Once enough sessions are recorded,
+        and after every later one, the remaining sessions are projected at the faster of the average
+        rate so far and the recent rate; the run stops with the limit stated rather than failing
+        after LEAN finishes.
         """
         written = getattr(self, "_record_bytes", 0)
+        if getattr(self, "_record_file", None) is not None:
+            self._write_recorded()
+            written += self._record_file.bytes
         window = getattr(self, "_written_at", None)
         if window is None:
             window = self._written_at = deque(maxlen=SESSION_RECORD_PROJECTION_AFTER + 1)
         window.append(written)
         total = getattr(self, "_total_sessions", None)
-        recorded = len(self._decisions)
+        recorded = self._recorded("decisions", self._decisions)
         if not total or recorded < SESSION_RECORD_PROJECTION_AFTER:
             return
         rate = written / recorded
         if len(window) > 1:
             rate = max(rate, (window[-1] - window[0]) / (len(window) - 1))
         projected = int(written + rate * max(total - recorded, 0))
-        if projected > SESSION_RECORD_MAX_JSON_BYTES:
+        if projected > SESSION_RECORD_MAX_STORED_BYTES:
             raise RuntimeError(
-                f"the session record is projected at {projected / 1e6:.0f} MB over {total} sessions "
-                f"({written / 1e6:.1f} MB after {recorded}), above the supported "
-                f"{SESSION_RECORD_MAX_JSON_BYTES / 1e6:.0f} MB; narrow the universe or shorten the period"
+                f"This run's session record would reach about {projected / 1e6:.0f} MB over its {total} sessions, "
+                f"and SigmaRail stores up to {SESSION_RECORD_MAX_STORED_BYTES / 1e6:.0f} MB, so the run was "
+                f"stopped after {recorded} sessions. Shorten the period or narrow the universe, then run it again."
             )
 
     def _new_order_record(self, order_id, intent, session):
@@ -3197,7 +3229,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                             "cash_after": float(self.Portfolio.Cash),
                         }
                     )
-                    self._count_record_bytes(self._corporate_actions[-1])
+                    self._count_listed(self._corporate_actions[-1])
             if dividends.ContainsKey(symbol):
                 dividend = dividends[symbol]
                 self._corporate_actions.append(
@@ -3211,7 +3243,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                         "cash_after": float(self.Portfolio.Cash),
                     }
                 )
-                self._count_record_bytes(self._corporate_actions[-1])
+                self._count_listed(self._corporate_actions[-1])
 
     @timed("record")
     def _record_session(self):
@@ -3245,14 +3277,14 @@ class SigmaRailV3Algorithm(QCAlgorithm):
                 ],
             }
         )
-        self._count_record_bytes(self._sessions[-1])
+        self._count_listed(self._sessions[-1])
         self._write_progress()
 
     def _write_progress(self):
         """#861: the session just recorded, out of the run's sessions, in a small file the worker
         reads while the run goes on. Written whole and renamed into place, so a reader never sees
         half a file; only when the count of recorded sessions changes."""
-        done = len(self._sessions)
+        done = self._recorded("sessions", self._sessions)
         if done == getattr(self, "_progress_written", None):
             return
         output = RESULTS_DIR
@@ -3275,7 +3307,9 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         orders and fills come after that record in the same step (ADR 0096 rules 1-2)."""
         sessions = getattr(self, "_sessions", None)
         if sessions and sessions[-1]["session"] == _as_date(self.Time).isoformat():
-            self._uncount_record_bytes(sessions.pop())
+            replaced = sessions.pop()
+            if getattr(self, "_record_file", None) is None:
+                self._uncount_record_bytes(replaced)
             self._record_session()
 
     def OnEndOfAlgorithm(self):
@@ -3291,6 +3325,13 @@ class SigmaRailV3Algorithm(QCAlgorithm):
 
     @timed("write_record")
     def _write_sessions_artifact(self, failure=None):
+        lists = {
+            "decisions": self._decisions,
+            "slot_records": self._runtime.records,
+            "sessions": self._sessions,
+            "corporate_actions": self._corporate_actions,
+            "orders": [r for _, r in sorted(self._orders.items())],
+        }
         artifact = {
             "kind": ARTIFACT_KIND,
             "version": 0,
@@ -3300,12 +3341,7 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             "params": dict(self._runtime.params),
             "decide": self._decide_mode,
             "decision_minutes_before_open": DECISION_MINUTES_BEFORE_OPEN if self._decide_mode == "before_open" else None,
-            "decisions": self._decisions,
-            "slot_records": self._runtime.records,
-            "sessions": self._sessions,
-            "corporate_actions": self._corporate_actions,
             "benchmark": self._benchmark,
-            "orders": [r for _, r in sorted(self._orders.items())],
         }
         classification = getattr(self, "_classification", None)
         if classification is not None:
@@ -3314,13 +3350,21 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         if failure is not None:
             # A partial artifact: the run stopped at this decision.
             artifact["failure"] = failure
-        results = Path("/Results")
-        output = results if results.is_dir() else _PROJECT_ROOT
-        # Streamed and compact (#188): building one indented string of a wide run doubled its
-        # memory at the end of the run.
-        with (output / SESSIONS_ARTIFACT).open("w", encoding="utf-8") as handle:
-            json.dump(artifact, handle, separators=(",", ":"), sort_keys=True)
-        self.Log(f"SigmaRail v3 sessions written: {len(self._sessions)} sessions, {len(self._orders)} orders")
+        writer = getattr(self, "_record_file", None)
+        if writer is not None:
+            writer.finish(artifact, lists)
+        else:
+            # Streamed and compact (#188): building one indented string of a wide run doubled its
+            # memory at the end of the run.
+            with _record_path().open("w", encoding="utf-8") as handle:
+                json.dump({**artifact, **lists}, handle, separators=(",", ":"), sort_keys=True)
+        sessions = self._recorded("sessions", self._sessions)
+        self.Log(f"SigmaRail v3 sessions written: {sessions} sessions, {len(self._orders)} orders")
+
+
+def _record_path():
+    results = Path("/Results")
+    return (results if results.is_dir() else _PROJECT_ROOT) / SESSIONS_ARTIFACT
 
 
 def _limit_of(record, order):

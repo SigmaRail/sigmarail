@@ -1,8 +1,9 @@
-"""One run's session record, decoded once and then read a few sessions at a time (#1594).
+"""One run's session record, read a few sessions at a time (#1594, #1669).
 
-A run's record (``v3_sessions``) is one JSON text of up to 200 MB. Decoding it took nearly all of a
-run facts call's time and memory, and every view of a run did it again. :func:`read_session_record`
-decodes it once and keeps a copy split by session, so later readers decode only what they use.
+A backtest's record (``v3_sessions``) is stored as a file that is read in parts
+(:mod:`sigmarail_lab.v3.session_record_file`). :func:`read_session_record` keeps it on disk as it is and
+decodes only the parts a reader uses. A paper run's record, and one from before #1669, is one JSON text of
+up to 200 MB: it is decoded once and its copy is written in the same form, so every record reads the same.
 
 The copy follows :mod:`.report_cache`'s rule: same directory, same fingerprint of the run's rows and
 of the code, so a replaced or removed run is never answered from an old copy. The stored artifact
@@ -13,7 +14,7 @@ nothing is kept and every call decodes.
   its copy (:func:`_decode_turn`). Calls that arrive together for a run wait for one decode. No
   database query runs inside the turn.
 - **Not shared:** anything in memory. Each call decodes its own sessions and keeps none of them.
-- **Bounds:** one whole stored record is decoded at a time across the workers, or two when a call has
+- **Bounds:** one whole stored record is decoded or copied at a time across the workers, or two when a call has
   waited :data:`TURN_SECONDS`. The copies take at most :data:`COPIES_MAX_BYTES` of disk, the least
   recently read going first. Outside the turn, a report puts the whole record together again for
   itself, and a call whose record could not be kept holds it until it has its answer.
@@ -28,12 +29,14 @@ import os
 import tempfile
 import threading
 import time
-import zlib
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from contextlib import contextmanager
-from itertools import chain
 from pathlib import Path
 from typing import Any, BinaryIO, TypeVar
+
+from sigmarail_lab.v3.session_record_file import (
+    LISTS, NAMES_SESSIONS, NotARecordFile, RecordFile, is_record_file, session_insights, slot_part, write_record,
+)
 
 from ..artifact_codec import ArtifactCodecError, decode as decode_artifact, loads as load_artifact
 from .artifact_redaction import sanitize_artifact, sanitize_json_text
@@ -41,7 +44,7 @@ from .report_cache import kept_at
 
 T = TypeVar("T")
 
-#: Most disk all runs' copies take together. The largest record is 200 MB of JSON, so one always fits.
+#: Most disk all runs' copies take together. The largest record is 200 MB, so one always fits.
 COPIES_MAX_BYTES = 1024**3
 _SUFFIX = ".record"
 #: A half-written copy this old, in seconds, was left by a worker that was killed.
@@ -55,37 +58,19 @@ _TURNS = ("decoding.lock", "decoding-late.lock")
 #: The turn where the directory can't hold a lock: one decode per process.
 _PROCESS_TURN = threading.Lock()
 
-#: The record's long lists, and the key that names each item's session. The rest is read whole.
-_LISTS = {"slot_records": "session", "decisions": "session", "sessions": "session", "orders": "submitted_for"}
-#: The lists whose sessions are the run's sessions.
-_NAMES_SESSIONS = ("decisions", "sessions", "slot_records")
-#: The group of items that name no session. No item's session is empty.
-_NO_SESSION = ""
+#: The key a copy adds after the record's own: what it is a copy of. No reader sees it.
+_COPY_OF = "copy_of"
 
 
 def alpha_insight_rules(v3_sessions: Mapping[str, Any]) -> dict[str, list[tuple[str, str, Any]]]:
     """Per symbol, each session's Alpha insight from the trace: (session, rule id, setup).
 
-    Since ADR 0040 one rule sets a symbol's insight per decision; before it the last matching
-    rule's insight was kept, so the last insight effect in rule order is the one that stood.
+    :func:`session_insights` says which rule's insight stands.
     """
     found: dict[str, list[tuple[str, str, Any]]] = {}
     for record in v3_sessions.get("slot_records") or []:
-        if not isinstance(record, dict) or not isinstance(record.get("alpha"), list):
-            continue
-        session = str(record.get("session") or "")
-        for entry in record["alpha"]:
-            if not isinstance(entry, dict):
-                continue
-            winner = None
-            for rule in entry.get("rules") or []:
-                if not isinstance(rule, dict) or rule.get("status") != "matched":
-                    continue
-                for effect in rule.get("effects") or []:
-                    if isinstance(effect, dict) and effect.get("kind") == "insight":
-                        winner = (session, str(rule.get("id") or ""), effect.get("setup"))
-            if winner is not None and winner[1]:
-                found.setdefault(str(entry.get("symbol") or ""), []).append(winner)
+        for symbol, rule, setup in session_insights(record):
+            found.setdefault(symbol, []).append((str(record.get("session") or ""), rule, setup))
     for rows in found.values():
         rows.sort(key=lambda row: row[0])
     return found
@@ -104,24 +89,15 @@ def recorded_regimes(v3_sessions: Mapping[str, Any]) -> dict[str, bool]:
     return found
 
 
-def record_sessions(v3_sessions: Mapping[str, Any], names: Iterable[str] = _NAMES_SESSIONS) -> list[str]:
+def record_sessions(v3_sessions: Mapping[str, Any], names: Iterable[str] = NAMES_SESSIONS) -> list[str]:
     """Every session the record names, in order (decisions and recorded sessions), or these lists of it do."""
     days = {str(item.get("session")) for key in names
             for item in v3_sessions.get(key) or [] if isinstance(item, dict) and item.get("session")}
     return sorted(days)
 
 
-def _by_session(items: list[Any], key: str) -> dict[str, list[tuple[int, Any]]]:
-    """Each session's items with their places in the list, so the list can be put together again."""
-    groups: dict[str, list[tuple[int, Any]]] = {}
-    for place, item in enumerate(items):
-        session = str(item[key]) if isinstance(item, dict) and item.get(key) else _NO_SESSION
-        groups.setdefault(session, []).append((place, item))
-    return groups
-
-
 class SessionRecord:
-    """A decoded record, for a run whose copy isn't kept. :class:`_Copy` answers the same from disk."""
+    """A decoded record, for a run whose copy isn't kept. :class:`RecordFile` answers the same from disk."""
 
     def __init__(self, value: Any) -> None:
         self._value = value
@@ -132,131 +108,84 @@ class SessionRecord:
 
     def days(self, *names: str) -> list[str]:
         """Every session the record names, or only those these lists of it name."""
-        return record_sessions(self._value, names or _NAMES_SESSIONS)
+        return record_sessions(self._value, names or NAMES_SESSIONS)
 
     def count(self, name: str) -> int:
         """How many items one of the record's lists has."""
         return len(self._value.get(name) or [])
 
-    def part(self, names: Iterable[str], sessions: Iterable[str] | None = None) -> Any:
-        """The record with only these long lists filled, and only for ``sessions`` when given."""
+    def json_bytes(self) -> int:
+        """The size of the whole record as one compact JSON text."""
+        return len(json.dumps(self._value, separators=(",", ":"), default=str))
+
+    def part(self, names: Iterable[str], sessions: Iterable[str] | None = None,
+             slot_keys: Collection[str] | None = None) -> Any:
+        """The record with only these long lists filled, and only for ``sessions`` when given.
+
+        ``slot_keys`` leaves only those keys of each slot record."""
         if not isinstance(self._value, dict):
             return self._value
         names, wanted = set(names), None if sessions is None else set(sessions)
         out = dict(self._value)
-        for name, key in _LISTS.items():
+        for name, key in LISTS.items():
             if not isinstance(out.get(name), list):
                 continue
             if name not in names:
                 out[name] = []
             elif wanted is not None:
                 out[name] = [i for i in out[name] if isinstance(i, dict) and i.get(key) and str(i[key]) in wanted]
+            if name == "slot_records" and slot_keys is not None:
+                out[name] = [slot_part(item, slot_keys) for item in out[name]]
         return out
+
+    def insight_rules(self) -> dict[str, list[tuple[str, str, Any]]]:
+        """The whole run's :func:`alpha_insight_rules`."""
+        return alpha_insight_rules(self._value)
 
     def insights(self, symbol: str) -> list[Any]:
         """The symbol's rows of :func:`alpha_insight_rules`."""
-        return alpha_insight_rules(self._value).get(symbol, [])
+        return self.insight_rules().get(symbol, [])
 
     def regimes(self) -> dict[str, bool]:
         """The whole run's :func:`recorded_regimes`."""
         return recorded_regimes(self._value)
 
 
-class _Damaged(Exception):
-    """A copy that can't be read back, so the record is decoded again."""
+#: A record as its reader sees it, whichever form it was stored in.
+AnyRecord = SessionRecord | RecordFile
 
 
-class _Copy(SessionRecord):
-    """A record's copy on disk: compressed parts, then an index of them, then the index's length."""
-
-    def __init__(self, file: BinaryIO, index: dict[str, Any]) -> None:
-        self._file = file
-        self._head, self._parts, self._counts = index["head"], index["parts"], index["counts"]
-
-    def close(self) -> None:
-        self._file.close()
-
-    def _load(self, name: str, group: str) -> Any:
-        try:
-            offset, length = self._parts[name][group]
-            self._file.seek(offset)
-            return json.loads(zlib.decompress(self._file.read(length)))
-        except (OSError, ValueError, zlib.error) as error:
-            raise _Damaged from error
-
-    def _items(self, name: str, wanted: set[str] | None) -> list[Any]:
-        groups = [g for g in self._parts[name] if (g in wanted and g != _NO_SESSION if wanted is not None else True)]
-        placed = list(chain.from_iterable(self._load(name, group) for group in groups))
-        placed.sort(key=lambda pair: pair[0])
-        return [item for _, item in placed]
-
-    def whole(self) -> Any:
-        return self.part(_LISTS)
-
-    def days(self, *names: str) -> list[str]:
-        return sorted({day for name in names or _NAMES_SESSIONS for day in self._parts.get(name, ())} - {_NO_SESSION})
-
-    def count(self, name: str) -> int:
-        return self._counts[name] if name in self._counts else len(self._head.get(name) or [])
-
-    def part(self, names: Iterable[str], sessions: Iterable[str] | None = None) -> Any:
-        names, wanted = set(names), None if sessions is None else set(sessions)
-        out = dict(self._head)  # every key in the record's order, each split list still empty
-        for name in self._counts:
-            out[name] = self._items(name, wanted) if name in names else []
-        return out
-
-    def insights(self, symbol: str) -> list[Any]:
-        return self._load("insights", symbol) if symbol in self._parts["insights"] else []
-
-    def regimes(self) -> dict[str, bool]:
-        return self._load("regimes", _NO_SESSION)
+def _write(file: BinaryIO, fingerprint: str, record: dict[str, Any] | str) -> None:
+    """Write the copy: a record file's text as it is, or a decoded record a part at a time."""
+    if isinstance(record, str):
+        file.write(record.encode("utf-8"))
+    else:
+        write_record(file, record)
+    file.seek(-1, os.SEEK_END)
+    file.write(f',"{_COPY_OF}":{json.dumps(fingerprint)}}}'.encode("ascii"))
 
 
-def _write(file: BinaryIO, fingerprint: str, record: dict[str, Any]) -> None:
-    """Write the copy a part at a time, so writing it adds little to the memory decoding took."""
-    split = {name: key for name, key in _LISTS.items() if isinstance(record.get(name), list)}
-    parts: dict[str, dict[str, list[int]]] = {name: {} for name in (*split, "insights", "regimes")}
-    groups: Iterator[tuple[str, str, Any]] = chain(
-        ((name, day, items) for name, key in split.items() for day, items in _by_session(record[name], key).items()),
-        (("insights", symbol, rows) for symbol, rows in alpha_insight_rules(record).items()),
-        [("regimes", _NO_SESSION, recorded_regimes(record))])
-    offset = 0
-    for name, group, items in groups:
-        # The items came from JSON, so they read back equal.
-        data = zlib.compress(json.dumps(items, separators=(",", ":")).encode("utf-8"), 1)
-        file.write(data)
-        parts[name][group] = [offset, len(data)]
-        offset += len(data)
-    index = json.dumps({"fingerprint": fingerprint, "parts": parts, "counts": {n: len(record[n]) for n in split},
-                        "head": {k: [] if k in split else v for k, v in record.items()}}).encode("utf-8")
-    file.write(index + len(index).to_bytes(8, "big"))
-
-
-def _open(path: Path, fingerprint: str) -> _Copy | None:
+def _open(path: Path, fingerprint: str) -> RecordFile | None:
     """The kept copy, or None when there is none or it is of other inputs. The caller closes its file."""
     try:
         file = path.open("rb")
     except OSError:
         return None
     try:
-        end = file.seek(-8, os.SEEK_END)
-        length = int.from_bytes(file.read(8), "big")
-        file.seek(end - length)
-        index = json.loads(file.read(length))
-        if index["fingerprint"] == fingerprint:
+        copy = RecordFile(file, sanitize_json_text)
+        if copy.added.pop(_COPY_OF, None) == fingerprint:
             try:
                 os.utime(path)  # read just now, so among the last to be deleted
             except OSError:
                 pass  # a read-only directory: the copy is as good
-            return _Copy(file, index)
-    except (OSError, ValueError, KeyError, TypeError):
+            return copy
+    except NotARecordFile:
         pass  # damaged: built again
     file.close()
     return None
 
 
-def _keep(path: Path, fingerprint: str, record: dict[str, Any]) -> None:
+def _keep(path: Path, fingerprint: str, record: dict[str, Any] | str) -> None:
     """Replace the run's copy and keep the copies in their bound.
 
     A write that fails is tried once more after deleting old copies, down to half of what they take
@@ -277,7 +206,7 @@ def _keep(path: Path, fingerprint: str, record: dict[str, Any]) -> None:
             return
 
 
-def _replace(path: Path, fingerprint: str, record: dict[str, Any]) -> None:
+def _replace(path: Path, fingerprint: str, record: dict[str, Any] | str) -> None:
     handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=".tmp-", suffix=_SUFFIX)
     try:
         with os.fdopen(handle, "wb") as file:
@@ -366,8 +295,11 @@ def _stored(client: Any, run_id: str) -> Any:
 
 
 def _decode(stored: Any) -> Any:
-    """The whole record, redacted; None when it can't be read."""
+    """The whole record, redacted, or a record file's text as it is; None when it can't be read."""
     try:
+        if is_record_file(stored):
+            RecordFile.of_text(stored).head()
+            return stored
         text = decode_artifact(stored)
         # #860: the same answer as sanitize_artifact(load_artifact(...)), without walking a
         # record redaction would leave as it is.
@@ -376,18 +308,25 @@ def _decode(stored: Any) -> Any:
         return None
 
 
-def read_session_record(client: Any, run_id: str, use: Callable[[SessionRecord | None], T]) -> T:
+def _unkept(value: Any) -> AnyRecord | None:
+    """The record for a call that has no copy of it."""
+    if value is None:
+        return None
+    return RecordFile.of_text(value, sanitize_json_text) if isinstance(value, str) else SessionRecord(value)
+
+
+def read_session_record(client: Any, run_id: str, use: Callable[[AnyRecord | None], T]) -> T:
     """``use(record)``: the run's record, or None when it has none that can be read.
 
     ``record`` is good only inside ``use``, which never runs inside the turn to decode. Ask it for
-    the sessions and lists needed; :meth:`SessionRecord.whole` puts the whole record in memory.
+    the sessions and lists needed; ``whole`` puts the whole record in memory.
     """
     path, fingerprint = kept_at("v3_record", client, run_id, _SUFFIX)
     keep = path is not None and fingerprint is not None
     if keep and (copy := _open(path, fingerprint)):
         try:
             return _use(copy, use)
-        except _Damaged:
+        except NotARecordFile:
             try:
                 path.unlink(missing_ok=True)
             except OSError:
@@ -396,26 +335,24 @@ def read_session_record(client: Any, run_id: str, use: Callable[[SessionRecord |
     if stored is None:
         return use(None)
     if path is None:
-        value = _decode(stored)
-        return use(None if value is None else SessionRecord(value))
+        return _use(_unkept(_decode(stored)), use)
 
     value = None
     with _decode_turn(path.parent):
         copy = _open(path, fingerprint) if keep else None  # a call before this one may have kept it
         if copy is None:
             value = _decode(stored)
-            if keep and isinstance(value, dict):
+            if keep and (isinstance(value, dict) or is_record_file(value)):
                 _keep(path, fingerprint, value)
                 copy = _open(path, fingerprint)
         if copy is not None:
             value = None  # freed before the next call's decode
-    if copy is not None:
-        return _use(copy, use)
-    return use(None if value is None else SessionRecord(value))
+    return _use(copy if copy is not None else _unkept(value), use)
 
 
-def _use(copy: _Copy, use: Callable[[SessionRecord | None], T]) -> T:
+def _use(record: AnyRecord | None, use: Callable[[AnyRecord | None], T]) -> T:
     try:
-        return use(copy)
+        return use(record)
     finally:
-        copy.close()
+        if isinstance(record, RecordFile):
+            record.close()

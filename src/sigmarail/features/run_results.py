@@ -30,6 +30,8 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from sigmarail_lab.v3.session_record_file import LISTS, RecordFile, is_record_file
+
 from ..artifact_codec import ArtifactCodecError
 from ..artifact_codec import decode as decode_artifact
 from ..sql_script import split_sql_statements
@@ -685,6 +687,12 @@ def parse_record(text: str) -> dict[str, Any]:
             out[key], at = _DECODER.raw_decode(text, at)
 
 
+def _unlisted(text: str) -> dict[str, Any]:
+    """What :func:`parse_record` gives, from a record stored in parts (#1669): only the parts used are decoded."""
+    record = RecordFile.of_text(text).part(set(LISTS) - _UNREAD)
+    return {key: value for key, value in record.items() if key not in _UNREAD}
+
+
 def _artifact_text(client: Any, run_id: str, artifact_type: str) -> str | None:
     """One stored artifact's JSON text: one query, no join; None when the run has none."""
     found = client.query(
@@ -708,7 +716,7 @@ def read_run(
         if text is None:
             return "it has no v3_sessions record"
         digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-        record = parse_record(text)
+        record = _unlisted(text) if is_record_file(text) else parse_record(text)
         del text
         result_text = _artifact_text(client, run_id, "backtest_results")
         if result_text is None:
