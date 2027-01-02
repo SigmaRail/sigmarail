@@ -91,6 +91,16 @@ class RunAnswers:
         if self._thread.is_alive():
             logger.warning("A run's request was still being read when the run ended")
 
+    def check_data_unchanged(self) -> None:
+        """Raise :class:`DataLoadedDuringRun` if the run's data was loaded again since its capture.
+        Call it once the run has finished: LEAN read prices up to then, and may have asked nothing."""
+        client = self._connect()
+        try:
+            if self._read_marker(client) != self._marker:
+                raise DataLoadedDuringRun("The data was loaded again while the run was under way.")
+        finally:
+            client.close()
+
     def _run(self) -> None:
         number = 1
         try:

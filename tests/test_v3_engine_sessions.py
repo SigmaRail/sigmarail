@@ -7,6 +7,8 @@ from datetime import date
 
 import pytest
 
+from sigmarail_lab.run_failure import failure_reason
+from sigmarail_lab.v3 import price_loading
 from sigmarail_lab.v3.decision import Position
 from sigmarail_lab.v3.holdings import Holdings
 from sigmarail_lab.v3.order_log import OrderLog
@@ -186,11 +188,12 @@ def test_live_and_paper_read_every_position_and_order_each_time(harness):  # noq
 class _Provider:
     """LEAN's data provider: the tickers of each query, and the query that fails."""
 
-    def __init__(self, fails_at=None):
-        self.queries, self.fails_at = [], fails_at
+    def __init__(self, fails_at=None, times=1):
+        self.queries, self.fails_at, self.times = [], fails_at, times
 
     def PreHydrate(self, tickers):
-        if len(self.queries) == self.fails_at:
+        if len(self.queries) == self.fails_at and self.times:
+            self.times -= 1
             raise RuntimeError("no connection")
         self.queries.append(tickers)
         return len(tickers) - ("T000" in tickers)  # T000 has no prices
@@ -204,11 +207,20 @@ def test_prices_load_250_tickers_a_query_each_ticker_once():
     assert logged == []
 
 
-def test_a_failed_query_leaves_the_rest_to_lean():
+def test_a_failed_query_is_sent_once_more_and_a_second_failure_stops_the_run(monkeypatch):
+    waits = []
+    monkeypatch.setattr(price_loading.time, "sleep", waits.append)
+    tickers, failed = [f"T{i:03}" for i in range(501)], "SigmaRail v3: a query for prices failed after 249 tickers: no connection"
     provider, logged = _Provider(fails_at=1), []
-    assert preload_prices(provider, [f"T{i:03}" for i in range(501)], logged.append) == 249
-    assert len(provider.queries) == 1
-    assert logged == ["SigmaRail v3: loading prices together stopped after 249 tickers: no connection"]
+    assert preload_prices(provider, tickers, logged.append) == 500
+    assert (len(provider.queries), logged, waits) == (3, [failed], [5.0])
+
+    provider, logged = _Provider(fails_at=1, times=2), []
+    with pytest.raises(price_loading.PricesNotLoaded) as stopped:
+        preload_prices(provider, tickers, logged.append)
+    assert (len(provider.queries), logged) == (1, [failed, failed])
+    reason = failure_reason("failed", f"lean exited rc=1: PricesNotLoaded : {stopped.value}")
+    assert (reason["code"], reason["retry_may_help"]) == ("data_service_error", True)
     assert preload_prices(None, ["AAA"], logged.append) == 0  # an engine with another provider
 
 

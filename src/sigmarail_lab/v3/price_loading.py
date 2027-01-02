@@ -5,6 +5,9 @@ a run that subscribes thousands waits on thousands. Its ``PreHydrate`` loads man
 same queries and keeps the same bars and factor files. A ticker with no bars is not kept, and LEAN
 asks for it again by itself.
 
+A query for prices that fails twice stops the run. LEAN would go on without them, and a stock just
+ordered would keep its last price for good.
+
 What the provider keeps, it keeps to the end, and a failed query for the splits and dividends leaves
 it with bars that have none. It offers no way to let prices go or to learn of the failure, so both
 are done on its private fields, and a field that is not there stops the run.
@@ -12,27 +15,39 @@ are done on its private fields, and a field that is not there stops the run.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Iterable
 from datetime import date
 
 #: Tickers a query: the provider holds a query's whole answer in memory while it builds the files.
 TICKERS_PER_QUERY = 250
+#: The wait before a failed query is sent a second time. LEAN has already waited out a busy server.
+RETRY_SECONDS = 5.0
+
+
+class PricesNotLoaded(RuntimeError):
+    """LEAN could not read the prices of stocks the run is about to follow."""
 
 
 def preload_prices(provider, tickers: Iterable[str], log: Callable[[str], None]) -> int:
     """Have ``provider`` load ``tickers`` and return how many had prices.
 
-    A query that fails is logged and ends the loading: LEAN then asks for the rest one by one.
+    A query that fails is logged and sent once more; a second failure stops the run.
     """
     if provider is None:
         return 0
     names, loaded = sorted(set(tickers)), 0
     for start in range(0, len(names), TICKERS_PER_QUERY):
-        try:
-            loaded += provider.PreHydrate(names[start:start + TICKERS_PER_QUERY])
-        except Exception as error:  # noqa: BLE001 - a .NET exception of any type
-            log(f"SigmaRail v3: loading prices together stopped after {loaded} tickers: {error}")
-            break
+        for last_try in (False, True):
+            try:
+                loaded += provider.PreHydrate(names[start:start + TICKERS_PER_QUERY])
+                break
+            except Exception as error:  # noqa: BLE001 - a .NET exception of any type
+                log(f"SigmaRail v3: a query for prices failed after {loaded} tickers: {error}")
+                if last_try:
+                    raise PricesNotLoaded("ClickHouseDataProvider could not read the prices, so this "
+                                          "backtest was stopped. Start it again.") from None
+                time.sleep(RETRY_SECONDS)
     return loaded
 
 
@@ -100,5 +115,5 @@ def lean_listing_dates() -> Callable[[str], tuple[date, date] | None]:
     return dates
 
 
-__all__ = ["TICKERS_PER_QUERY", "ActionsNotLoaded", "check_actions_loaded", "evict_prices",
-           "lean_listing_dates", "lean_provider", "preload_prices"]
+__all__ = ["TICKERS_PER_QUERY", "ActionsNotLoaded", "PricesNotLoaded", "check_actions_loaded",
+           "evict_prices", "lean_listing_dates", "lean_provider", "preload_prices"]

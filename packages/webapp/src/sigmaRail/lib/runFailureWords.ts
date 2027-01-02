@@ -49,8 +49,8 @@ const KINDS: Array<{ test: RegExp; sentence: string | ((m: RegExpMatchArray) => 
     next: "Run it again.",
   },
   {
-    // LEAN's price source read prices without their splits and dividends (ADR 0159 rule 9).
-    test: /could not read the splits and dividends, so this backtest was stopped/,
+    // LEAN's price source could not read prices, or their splits and dividends (ADR 0159 rule 9).
+    test: /could not read the (?:prices|splits and dividends), so this backtest was stopped/,
     sentence: "The data service failed while the backtest ran.",
     next: "Run it again in a few minutes.",
   },

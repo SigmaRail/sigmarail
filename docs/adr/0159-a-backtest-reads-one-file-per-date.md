@@ -36,6 +36,7 @@
 9. **The simulation follows only the stocks the run orders or holds.** A backtest starts with the benchmark alone. A stock joins when its first order is about to be sent, with the decision's bar from its file, and leaves once it has no shares, no open order and no fill still to count. It joins again at its next order. LEAN values, fills, splits and pays dividends on a followed stock as it always did.
    - **Prices load with the day's orders.** The stocks a session orders are loaded together, each for the whole run, at most 250 in a statement. The day's other stocks are loaded with them while there is room: the prices of at most 2,000 stocks are kept, or of those followed if they are more. A stock dropped from memory is loaded again when it is needed.
    - **A stock's first session.** LEAN has no bar yet for a stock that just joined and doesn't trade that day, so the algorithm gives it the decision's bar again, as LEAN repeats the last bar of a stock it already follows. It does this before LEAN looks at the orders.
+   - **Prices must have been read.** A query for them that fails is sent once more, and a second failure stops the run. LEAN would go on, and a stock just ordered would keep its last price.
    - **Splits and dividends must have been read.** LEAN's price source goes on without them when its query fails. The algorithm checks after each load and at the end of the run, and stops with that reason.
    - **The record's `corporate_actions`** are those of the stocks followed that day, not of every stock ever listed.
 
@@ -61,4 +62,4 @@ Rejected: a second hash over the rows in their old form. It would need every row
 - Paper's package has never held its rows, so rule 7 already describes paper.
 - The hash of an older run and of a new one can't be compared.
 - The fills, orders and values of a run don't change.
-- The listed stocks are still read before the run starts; the others are read while it runs. The worker reads the `build_state` date fingerprints of the tables the run uses, up to its last date, before the capture and after each answer. If they differ the data was loaded in between, and the run stops. A change that leaves no date fingerprint isn't noticed.
+- The listed stocks are still read before the run starts; the others are read while it runs. The worker reads the `build_state` date fingerprints of the tables the run uses, up to its last date, before the capture, after each answer and once the run has finished. If they differ the data was loaded in between, and the run stops or its result is refused. A change that leaves no date fingerprint isn't noticed.

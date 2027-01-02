@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from sigmarail.v3_run_answers import RunAnswers
+from sigmarail.v3_run_answers import DataLoadedDuringRun, RunAnswers
 from sigmarail.v3_session_capture import index_hash, run_marker, without_dates, write_run_files
 from sigmarail_lab.v3.decision import Bar
 from sigmarail_lab.v3.run_requests import CaptureFileError, RunRequests
@@ -167,6 +167,15 @@ def test_a_failed_read_stops_the_run_with_its_kind_and_no_more(tmp_path):
     run.worker.stop()
     assert str(stopped.value) == ("capture/failed.json says request 1 could not be answered: "
                                   "builtins.ConnectionRefusedError")
+
+
+def test_a_load_during_a_run_that_asks_nothing_is_seen_when_it_ends(tmp_path):
+    client = _Warehouse(FAKE_ROWS)
+    run = _Run(tmp_path, client)
+    run.worker.check_data_unchanged()
+    client.pieces[("actions", "2032-03-01")] = 7
+    with pytest.raises(DataLoadedDuringRun):
+        run.worker.check_data_unchanged()
 
 
 @pytest.mark.parametrize("loaded, stops", [("2032-03-01", True), ("2032-03-04", False)])

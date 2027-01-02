@@ -157,6 +157,17 @@ def run_answers(project: Path, package: Mapping[str, Any], index_hash: str, conn
                       marker=marker, end=str(package["run_spec"]["end"]))
 
 
+def check_data_unchanged(answers: Any) -> None:
+    """Refuse a finished run's result if its data was loaded again while it ran (ADR 0159 rule 8)."""
+    from sigmarail.v3_run_answers import DataLoadedDuringRun
+
+    try:
+        answers.check_data_unchanged()
+    except DataLoadedDuringRun:
+        raise V3JobError("The data was loaded again while the backtest ran, so its result was not saved. "
+                         "Run it again.") from None
+
+
 def record_capture_hash(project: Path, sessions_json: Path, written_index_hash: str) -> None:
     """Add ``capture_index_sha256``, the hash of the index of the files the run read, to a finished
     run's session record (ADR 0159). A run that failed or was cancelled gets none, and an index

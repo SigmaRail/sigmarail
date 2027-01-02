@@ -1526,6 +1526,7 @@ def run_job(
     if succeeded and not is_cancelled:
         try:
             if v3_package is not None and (output_path / v3_jobs.SESSIONS_ARTIFACT).is_file():
+                v3_jobs.check_data_unchanged(v3_answers)
                 v3_jobs.record_capture_hash(staged.root, output_path / v3_jobs.SESSIONS_ARTIFACT,
                                             v3_answers.index_hash)
             if postgres_control:

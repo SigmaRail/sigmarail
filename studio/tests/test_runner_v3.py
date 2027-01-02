@@ -17,6 +17,7 @@ import types
 import weakref
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from sigmarail_studio_mcp.backtest_runner import runner
@@ -542,6 +543,17 @@ def test_only_a_finished_runs_record_has_the_hash_of_its_files(tmp_path, monkeyp
     if lost_line:
         assert ("The list of the run's data files changed while it was running, so its result was not saved. "
                 "Run it again.") in str(result), result
+
+
+def test_a_result_whose_data_was_loaded_again_during_the_run_is_refused():
+    from sigmarail.v3_run_answers import DataLoadedDuringRun
+
+    def changed():
+        raise DataLoadedDuringRun("The data was loaded again while the run was under way.")
+
+    with pytest.raises(v3_jobs.V3JobError, match="^The data was loaded again while the backtest ran, so its "
+                                                 "result was not saved. Run it again.$"):
+        v3_jobs.check_data_unchanged(SimpleNamespace(check_data_unchanged=changed))
 
 
 def test_the_worker_answers_a_run_while_lean_is_up_and_records_the_hash_with_its_answers(tmp_path, monkeypatch):
