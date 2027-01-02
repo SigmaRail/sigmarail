@@ -22,6 +22,7 @@ if str(repo_root) not in sys.path:
 from sigmarail_lab.models.strategy_runs import ArtifactRecord, StrategyRunRecord
 # #187: large artifacts are stored gzip-compressed; every reader decodes them the same way.
 from sigmarail.artifact_codec import MAX_JSON_BYTES, encode as encode_artifact
+from sigmarail_lab.v3.limits import SESSION_RECORD_MAX_STORED_BYTES
 
 
 def _require_env(name: str) -> str:
@@ -43,6 +44,9 @@ def post_jsoneachrow(
         {
             "database": database,
             "query": f"INSERT INTO {table} FORMAT JSONEachRow",
+            # One row a call, so there is nothing to parse in parallel; and the parallel parser refuses
+            # a row above about 105 MB, which a long run's session record is (#1669).
+            "input_format_parallel_parsing": "0",
         }
     )
     url = f"http://{host}:{port}/?{query}"
@@ -123,7 +127,7 @@ def record_failed_run(
     if order_events_json:
         items.append(("order_events", read_text(order_events_json)))
     if v3_sessions_json and Path(v3_sessions_json).is_file():
-        items.append(("v3_sessions", read_text(v3_sessions_json)))
+        items.append(("v3_sessions", read_text(v3_sessions_json, SESSION_RECORD_MAX_STORED_BYTES)))
     inserted = []
     for artifact_type, content in items:
         if not content:
@@ -293,7 +297,7 @@ def main() -> int:
         ),
     )
     insert_artifact("accounting_ledger", read_text(args.accounting_json))
-    insert_artifact("v3_sessions", read_text(args.v3_sessions_json))
+    insert_artifact("v3_sessions", read_text(args.v3_sessions_json, SESSION_RECORD_MAX_STORED_BYTES))
 
     print(f"Inserted run_id={args.run_id} run_type={args.run_type} into ClickHouse")
     return 0

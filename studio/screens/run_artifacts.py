@@ -523,7 +523,9 @@ def get_run_closed_trades(
         # one share basis, with or without orders (#1499). Whether a sale reduced a lot doesn't
         # depend on them.
         wants_splits = with_open_lots and bool(raw_trades or _extract_orders_from_payload(payload))
-        v3_sessions = _read_v3_sessions(client, run_id, ["v3_sessions"]) if wants_splits else None
+        v3_sessions = (
+            _read_v3_sessions(client, run_id, ["v3_sessions"], ("sessions", "corporate_actions")) if wants_splits
+            else None)
         splits = recorded_splits(v3_sessions)
         lots, sale_reduced_lot = _replay_filled_orders(payload, splits)
         held = [_open_lot(sym, lot) for sym, remaining_lots in sorted(lots.items()) for lot in remaining_lots

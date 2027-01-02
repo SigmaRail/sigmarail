@@ -5,7 +5,8 @@ the run for at most :data:`RUN_FACTS_PAGE` sessions. ``view`` is ``overview``, a
 ``series`` or ``trade``. Both clients call the same GraphQL query, so they show the same numbers.
 
 The source is the run's session record (``v3_sessions``). ADR 0064 defers the run-fact
-tables (0061 rules 2, 3 and 5), so the first call for a run decodes its whole record; the
+tables (0061 rules 2, 3 and 5), so the first call for a run copies its record to disk, and
+decodes all of it when it is one plain JSON text (a paper run's, or from before #1669); the
 calls after it read only the sessions they return, from the copy :mod:`.session_record` keeps
 (#1594). Long ranges are paged with ``cursor``; there are no calendar buckets.
 
@@ -43,7 +44,7 @@ from sigmarail_lab.v3.limits import RUN_FACTS_PAGE, SESSION_RECORD_MAX_JSON_BYTE
 from .artifact_redaction import safe_artifact_output
 from .backtest_report import account_exposure, v3_run_daily
 from .run_trade import explain_trade, no_trade, strategy_copy
-from .session_record import SessionRecord, read_session_record
+from .session_record import AnyRecord, read_session_record
 
 #: The slot views, in pipeline order (five fixed slots).
 SLOT_VIEWS = ("universe", "alpha", "portfolio", "risk", "execution")
@@ -317,14 +318,14 @@ def _read(client: Any, run_id: str, view: str, from_session: str | None, to_sess
         record, run_id, view, from_session, to_session, wanted, cursor, evidence))
 
 
-def _view(record: SessionRecord | None, run_id: str, view: str, from_session: str | None, to_session: str | None,
+def _view(record: AnyRecord | None, run_id: str, view: str, from_session: str | None, to_session: str | None,
           wanted: list[str] | None, cursor: str | None, evidence: Mapping[str, Any] | None) -> dict[str, Any]:
     if record is None:
         return {"error": f"no version 3 session record for run {run_id}", "code": "not_found"}
 
     days = record.days()
     page, rest = _page(days, from_session, to_session, cursor)
-    v3_sessions = record.part(("slot_records", "decisions", "sessions", "orders"), page)
+    v3_sessions = record.part(("slot_records", "decisions", "sessions", "orders", "corporate_actions"), page)
 
     records = _by_session(v3_sessions.get("slot_records"))
     decisions = _by_session(v3_sessions.get("decisions"))
@@ -521,7 +522,7 @@ def _trade_envelope(run_id: str | None, source: str, days: list[str] | None, wan
 
 @safe_artifact_output
 def _read_trade(client: Any, run_id: str, ticker: str, entry_session: str, strategy: Any) -> dict[str, Any] | None:
-    def explain(record: SessionRecord | None) -> dict[str, Any] | None:
+    def explain(record: AnyRecord | None) -> dict[str, Any] | None:
         if record is None:
             return _trade_envelope(run_id, "v3_sessions", None, [ticker], NO_TRADE_RECORD)
         answer = explain_trade(record, ticker, entry_session, strategy_copy(strategy))
