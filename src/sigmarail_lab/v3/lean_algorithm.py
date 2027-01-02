@@ -937,10 +937,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
         self._runtime.capture.forget_dates()
         if as_of not in self._run_files:
             return None
-        sha256 = self._runtime.add_capture_file((_PROJECT_ROOT / CAPTURE_DIR / f"{as_of}.json").read_bytes(),
-                                                data_date=data_date, sha256=self._run_files[as_of])
-        self._take_answers(data_date)
-        return sha256
+        return self._runtime.add_capture_file((_PROJECT_ROOT / CAPTURE_DIR / f"{as_of}.json").read_bytes(),
+                                              data_date=data_date, sha256=self._run_files[as_of])
 
     @timed("read_answers")
     def _take_answers(self, data_date):
@@ -1694,6 +1692,8 @@ class SigmaRailV3Algorithm(QCAlgorithm):
             return self._skip_session(record, reason)
 
         self._expire_day_orders(session)
+        if getattr(self, "_run_files", None) and self._runtime.capture.rows(previous) is not None:
+            self._take_answers(previous)
         orders = self._order_log()
         last_orders = orders.last_by_symbol()
         # After a restart this process knows none of the orders still open at the broker; the

@@ -253,6 +253,7 @@ def test_a_run_asks_for_a_stock_it_follows_once_it_leaves_the_list(harness, run,
         data_date = date.fromisoformat(day)
         opened.clear()
         algorithm._take_run_file(data_date)
+        algorithm._take_answers(data_date)
         seen[day] = (capture.other(data_date, "B"), capture.bar(data_date, "B"))
         # No file of a date after the one being decided is opened. (The worker never opens one.)
         assert max(name for name in opened if name.startswith("2032")) == day
@@ -271,7 +272,8 @@ def test_a_run_asks_for_a_stock_it_follows_once_it_leaves_the_list(harness, run,
 
 def test_a_row_the_run_did_not_ask_for_stops_it_and_is_never_unknown(harness, run, monkeypatch):  # noqa: F811
     algorithm = _started(harness, monkeypatch, run.project, run.capture, run.staged)
-    algorithm._take_run_file(date(2032, 3, 2))  # follows nothing, so it asks for nothing
+    algorithm._take_run_file(date(2032, 3, 2))
+    algorithm._take_answers(date(2032, 3, 2))  # follows nothing, so it asks for nothing
 
     for read in (lambda: algorithm._runtime.capture.other(date(2032, 3, 2), "B"),
                  lambda: algorithm._runtime.capture.cost_row("2032-03-02", "B")):
@@ -296,6 +298,25 @@ def test_a_run_that_gets_no_answer_records_why_it_stopped(harness, run, monkeypa
         algorithm._decide_session_or_record_failure()
     assert failures == [{"session": "2032-03-03", "error": "CaptureFileError: capture/request-0001.answer.json "
                                                            "did not come within 0 seconds"}]
+
+
+@pytest.mark.parametrize(("order_type", "requests"), [
+    ("stop_limit_day", []),  # ended at the last close: nothing reads its row
+    ("moo", [{"request": 1, "date": "2032-03-02", "tickers": ["B"]}]),  # no bar yet: it can still fill
+])
+def test_a_run_asks_for_an_ordered_stock_only_while_its_order_works(harness, run, monkeypatch, order_type, requests):  # noqa: F811
+    algorithm = _started(harness, monkeypatch, run.project, run.capture, run.staged)
+    _follow(algorithm, "ordered")
+    algorithm._orders[7]["order_type"] = order_type
+    algorithm.Transactions = SimpleNamespace(CancelOrder=lambda *args: None)
+    algorithm._last_bars = {t: Bar(date(2032, 3, 2), 10.0, 10.0, 10.0, 10.0, 1e6) for t in "ABCD"}
+    algorithm.Time = datetime(2032, 3, 3, 9, 0)
+    run.worker.start()
+
+    algorithm._decide_session_or_record_failure()
+
+    assert algorithm._runtime.records[-1]["data_through"] == "2032-03-02"
+    assert [json.loads(p.read_bytes()) for p in sorted(run.folder.glob("request-????.json"))] == requests
 
 
 def test_what_the_runtime_follows_is_its_positions_new_fills_and_live_signals(harness, run, monkeypatch):  # noqa: F811
